@@ -588,13 +588,11 @@ async function loadVersion() {
     const stamp = v.date
       ? `${escHtml(v.commit)} • ${escHtml(v.date)}`
       : escHtml(v.commit);
-    footer.replaceChildren();
     const dot = document.createElement('span');
     dot.className = 'version-dot';
     const text = document.createElement('span');
     text.textContent = `Build ${stamp}`;
-    footer.appendChild(dot);
-    footer.appendChild(text);
+    footer.replaceChildren(dot, text);
   } catch (e) {
     footer.textContent = 'Build unknown';
   }
