@@ -1,10 +1,10 @@
+import re
 import os
 import subprocess
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-import re
 
 from app.database import create_tables
 from app.routers import config, github
