@@ -4,6 +4,7 @@ import subprocess
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+import re
 
 from app.database import create_tables
 from app.routers import config, github
@@ -25,6 +26,23 @@ app.include_router(github.router)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
+GIT_COMMAND_TIMEOUT = 5
+COMMIT_RE = re.compile(r"^[0-9a-f]{4,40}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _sanitize_commit(value: str | None) -> str | None:
+    if value and COMMIT_RE.match(value.strip()):
+        return value.strip()
+    return None
+
+
+def _sanitize_date(value: str | None) -> str | None:
+    if value and DATE_RE.match(value.strip()):
+        return value.strip()
+    return None
+
+
 def _compute_version() -> dict:
     """Return build/version info as {'commit': str, 'date': str}.
 
@@ -33,8 +51,8 @@ def _compute_version() -> dict:
     2. Git commands (rev-parse/show) if a .git directory exists
     3. Fallback: {'commit': 'unknown', 'date': ''}
     """
-    env_commit = os.getenv("GIT_COMMIT")
-    env_date = os.getenv("GIT_COMMIT_DATE")
+    env_commit = _sanitize_commit(os.getenv("GIT_COMMIT"))
+    env_date = _sanitize_date(os.getenv("GIT_COMMIT_DATE"))
     if env_commit:
         return {"commit": env_commit, "date": env_date or ""}
 
@@ -45,19 +63,21 @@ def _compute_version() -> dict:
     try:
         commit = (
             subprocess.check_output(
-                ["git", "rev-parse", "--short", "HEAD"], timeout=5
+                ["git", "rev-parse", "--short", "HEAD"], timeout=GIT_COMMAND_TIMEOUT
             )
             .decode()
             .strip()
         )
+        commit = commit if _sanitize_commit(commit) else "unknown"
         date = (
             subprocess.check_output(
                 ["git", "show", "-s", "--format=%cd", "--date=short", "HEAD"],
-                timeout=5,
+                timeout=GIT_COMMAND_TIMEOUT,
             )
             .decode()
             .strip()
         )
+        date = date if _sanitize_date(date) else ""
         return {"commit": commit, "date": date}
     except (
         subprocess.CalledProcessError,
