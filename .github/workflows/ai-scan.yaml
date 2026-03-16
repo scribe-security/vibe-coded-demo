@@ -15,12 +15,12 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Install Codex CLI
+      - name: Setup AI Analysis
         run: |
-          # Install the codex CLI
-          curl -fsSL https://releases.codex.com/install.sh | sh
-          sudo mv codex /usr/local/bin/
-          codex --version
+          # Install required tools for API interaction
+          sudo apt-get update
+          sudo apt-get install -y jq curl
+          echo "✅ Setup complete - ready for AI analysis"
 
       - name: Prepare Prompt
         id: prep
@@ -52,20 +52,68 @@ jobs:
           echo "$PROMPT" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
 
-      - name: Run Codex Review
+      - name: Run AI Code Analysis
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
-          # Run codex CLI with full automation
-          codex analyze \
-            --api-key="$OPENAI_API_KEY" \
-            --prompt="${{ steps.prep.outputs.custom_prompt }}" \
-            --output-format=markdown \
-            --output-file=report.md \
-            --include-files="**/*.py,**/*.js,**/*.ts,**/*.yml,**/*.yaml" \
-            --exclude-files="node_modules/**,venv/**,.git/**" \
-            --auto-approve \
-            --verbose
+          # Collect relevant files for analysis
+          echo "📁 Collecting code files..."
+          find . -type f \( -name "*.py" -o -name "*.js" -o -name "*.ts" -o -name "*.yml" -o -name "*.yaml" \) \
+            -not -path "./node_modules/*" -not -path "./venv/*" -not -path "./.git/*" \
+            -not -path "./.*" | head -50 > files_to_analyze.txt
+          
+          # Create payload with code content
+          echo "🔍 Preparing analysis payload..."
+          {
+            echo "CONTEXT: ${{ steps.prep.outputs.custom_prompt }}"
+            echo ""
+            echo "CODE FILES ANALYSIS:"
+            echo "==================="
+            echo ""
+            
+            while IFS= read -r file; do
+              if [ -f "$file" ] && [ $(stat -f%z "$file" 2>/dev/null || stat -c%s "$file" 2>/dev/null) -lt 10000 ]; then
+                echo "### File: $file"
+                echo '```'
+                head -100 "$file"
+                echo '```'
+                echo ""
+              fi
+            done < files_to_analyze.txt
+          } > analysis_input.txt
+          
+          # Call OpenAI API
+          echo "🤖 Calling OpenAI API for analysis..."
+          curl -s -X POST "https://api.openai.com/v1/chat/completions" \
+            -H "Authorization: Bearer $OPENAI_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{
+              \"model\": \"gpt-4\",
+              \"messages\": [{
+                \"role\": \"user\",
+                \"content\": $(jq -Rs . < analysis_input.txt)
+              }],
+              \"max_tokens\": 2048,
+              \"temperature\": 0.3
+            }" > api_response.json
+          
+          # Extract and format the response
+          echo "📝 Generating report..."
+          if jq -e '.choices[0].message.content' api_response.json > /dev/null; then
+            jq -r '.choices[0].message.content' api_response.json > report.md
+            echo "✅ Analysis complete - report generated"
+          else
+            echo "❌ API Error occurred:"
+            cat api_response.json
+            echo "## AI Analysis Report" > report.md
+            echo "" >> report.md
+            echo "❌ **Error**: Failed to generate analysis report." >> report.md
+            echo "Please check the OpenAI API key and try again." >> report.md
+            if jq -e '.error.message' api_response.json > /dev/null; then
+              echo "" >> report.md
+              echo "**Error details:** $(jq -r '.error.message' api_response.json)" >> report.md
+            fi
+          fi
 
       - name: Post PR Comment
         if: always() && github.event_name == 'pull_request'
