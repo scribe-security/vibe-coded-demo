@@ -13,6 +13,7 @@
   --primary:     #6366f1;
   --primary-h:   #818cf8;
   --primary-glow:rgba(99,102,241,0.25);
+  --primary-glow-soft: rgba(99,102,241,0.15);
   --success:     #22c55e;
   --danger:      #ef4444;
   --warning:     #f59e0b;
@@ -24,6 +25,7 @@
   --shadow-lg:   0 8px 48px rgba(0,0,0,0.6);
   --font:        'Inter', system-ui, sans-serif;
   --mono:        'JetBrains Mono', 'Fira Code', monospace;
+  --footer-bg:   rgba(20,22,32,0.9);
 }
 
 html { scroll-behavior: smooth; }
@@ -686,7 +688,7 @@ textarea.input-field { resize: vertical; font-family: var(--mono); }
   bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(20,22,32,0.9);
+  background: var(--footer-bg);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 8px 14px;
@@ -705,7 +707,7 @@ textarea.input-field { resize: vertical; font-family: var(--mono); }
   height: 8px;
   border-radius: 50%;
   background: var(--primary);
-  box-shadow: 0 0 0 4px rgba(99,102,241,0.15);
+  box-shadow: 0 0 0 4px var(--primary-glow-soft);
 }
 
 /* ─── Responsive ─────────────────────────────────────────────── */
