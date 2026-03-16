@@ -2,9 +2,10 @@ import re
 import os
 import subprocess
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request, status
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.database import create_tables
 from app.routers import config, github
@@ -14,6 +15,9 @@ app = FastAPI(
     description="Browse and edit GitHub issues with style",
     version="1.0.0",
 )
+
+# SECURITY FIX: Restrict accepted Host headers to local development hosts to reduce host header attacks.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 # Create DB tables on startup
 create_tables()
@@ -93,6 +97,50 @@ def _compute_version() -> dict:
 
 
 CACHED_VERSION_INFO: dict | None = None
+
+
+def _is_same_origin(request: Request, header_value: str) -> bool:
+    try:
+        return header_value.split("//", 1)[1].split("/", 1)[0] == request.url.netloc
+    except (IndexError, AttributeError):
+        return False
+
+
+@app.middleware("http")
+async def add_security_headers_and_csrf_protection(request: Request, call_next):
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        origin = request.headers.get("origin")
+        referer = request.headers.get("referer")
+        if origin and not _is_same_origin(request, origin):
+            # SECURITY FIX: Block cross-site state-changing requests to mitigate CSRF.
+            return JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={"detail": "Cross-site request blocked"},
+            )
+        if not origin and referer and not _is_same_origin(request, referer):
+            # SECURITY FIX: Enforce same-origin Referer fallback when Origin is absent.
+            return JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={"detail": "Cross-site request blocked"},
+            )
+
+    response = await call_next(request)
+    # SECURITY FIX: Add baseline browser hardening headers to reduce XSS/clickjacking/MIME sniffing risk.
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' https: data:; "
+        "connect-src 'self'; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'none'"
+    )
+    return response
 
 
 @app.get("/", include_in_schema=False)
