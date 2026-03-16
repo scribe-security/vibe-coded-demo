@@ -1,6 +1,9 @@
+import os
+import subprocess
+
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.database import create_tables
 from app.routers import config, github
@@ -22,6 +25,33 @@ app.include_router(github.router)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
+def _compute_version() -> dict:
+    env_commit = os.getenv("GIT_COMMIT")
+    env_date = os.getenv("GIT_COMMIT_DATE")
+    if env_commit:
+        return {"commit": env_commit, "date": env_date or ""}
+
+    try:
+        commit = (
+            subprocess.check_output(["git", "rev-parse", "--short", "HEAD"])
+            .decode()
+            .strip()
+        )
+        date = (
+            subprocess.check_output(
+                ["git", "show", "-s", "--format=%cd", "--date=short", "HEAD"]
+            )
+            .decode()
+            .strip()
+        )
+        return {"commit": commit, "date": date}
+    except Exception:
+        return {"commit": "unknown", "date": ""}
+
+
+_app_version: dict | None = None
+
+
 @app.get("/", include_in_schema=False)
 async def serve_spa():
     return FileResponse("static/index.html")
@@ -30,3 +60,11 @@ async def serve_spa():
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/api/version")
+async def version():
+    global _app_version
+    if _app_version is None:
+        _app_version = _compute_version()
+    return _app_version

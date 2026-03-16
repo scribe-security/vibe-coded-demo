@@ -580,7 +580,20 @@ function langColor(lang) {
   return LANG_COLORS[lang] || '#8b949e';
 }
 
+/* ─── Version footer ─────────────────────────────────────────── */
+async function loadVersion() {
+  const footer = document.getElementById('version-text');
+  try {
+    const v = await get('/api/version');
+    const stamp = v.date ? `${v.commit} • ${v.date}` : v.commit;
+    footer.innerHTML = `<span class="version-dot"></span> Build ${escHtml(stamp)}`;
+  } catch (e) {
+    footer.textContent = 'Build unknown';
+  }
+}
+
 /* ─── Boot ───────────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
   checkAuthStatus();
+  loadVersion();
 });
