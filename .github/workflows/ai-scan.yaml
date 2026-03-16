@@ -1,0 +1,38 @@
+name: Codex PR Review
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+jobs:
+  codex_check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # Required to post the review comment
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Prepare Prompt
+        id: prep
+        run: |
+          # Example: Get the PR title or specific files to check
+          PR_INFO="Review the logic in this PR: ${{ github.event.pull_request.title }}"
+          echo "custom_prompt=$PR_INFO" >> $GITHUB_OUTPUT
+
+      - name: Run Codex Review
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          # Use the string from the previous step
+          prompt: ${{ steps.prep.outputs.custom_prompt }}
+          # Optional: Automatically post the result as a PR comment
+          post-comment: true 
+
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: codex-review-report
+          path: report.md
