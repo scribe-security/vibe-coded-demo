@@ -27,7 +27,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
 GIT_COMMAND_TIMEOUT = 5
-COMMIT_RE = re.compile(r"^[0-9a-f]{4,40}$")
+COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -88,7 +88,7 @@ def _compute_version() -> dict:
         return {"commit": "unknown", "date": ""}
 
 
-_cached_version_info: dict | None = None
+CACHED_VERSION_INFO: dict | None = None
 
 
 @app.get("/", include_in_schema=False)
@@ -103,7 +103,7 @@ async def health():
 
 @app.get("/api/version")
 async def version():
-    global _cached_version_info
-    if _cached_version_info is None:
-        _cached_version_info = _compute_version()
-    return _cached_version_info
+    global CACHED_VERSION_INFO
+    if CACHED_VERSION_INFO is None:
+        CACHED_VERSION_INFO = _compute_version()
+    return CACHED_VERSION_INFO
