@@ -32,14 +32,18 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _sanitize_commit(value: str | None) -> str | None:
-    if value and COMMIT_RE.match(value.strip()):
-        return value.strip()
+    if value:
+        stripped = value.strip()
+        if COMMIT_RE.match(stripped):
+            return stripped
     return None
 
 
 def _sanitize_date(value: str | None) -> str | None:
-    if value and DATE_RE.match(value.strip()):
-        return value.strip()
+    if value:
+        stripped = value.strip()
+        if DATE_RE.match(stripped):
+            return stripped
     return None
 
 
