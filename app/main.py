@@ -33,13 +33,16 @@ def _compute_version() -> dict:
 
     try:
         commit = (
-            subprocess.check_output(["git", "rev-parse", "--short", "HEAD"])
+            subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"], timeout=5
+            )
             .decode()
             .strip()
         )
         date = (
             subprocess.check_output(
-                ["git", "show", "-s", "--format=%cd", "--date=short", "HEAD"]
+                ["git", "show", "-s", "--format=%cd", "--date=short", "HEAD"],
+                timeout=5,
             )
             .decode()
             .strip()

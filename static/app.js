@@ -585,8 +585,10 @@ async function loadVersion() {
   const footer = document.getElementById('version-text');
   try {
     const v = await get('/api/version');
-    const stamp = v.date ? `${v.commit} • ${v.date}` : v.commit;
-    footer.innerHTML = `<span class="version-dot"></span> Build ${escHtml(stamp)}`;
+    const stamp = v.date
+      ? `${escHtml(v.commit)} • ${escHtml(v.date)}`
+      : escHtml(v.commit);
+    footer.innerHTML = `<span class="version-dot"></span> Build ${stamp}`;
   } catch (e) {
     footer.textContent = 'Build unknown';
   }
