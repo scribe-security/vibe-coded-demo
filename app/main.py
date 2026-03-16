@@ -26,6 +26,13 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
 def _compute_version() -> dict:
+    """Return build/version info as {'commit': str, 'date': str}.
+
+    Precedence:
+    1. Environment variables (GIT_COMMIT, GIT_COMMIT_DATE)
+    2. Git commands (rev-parse/show) if a .git directory exists
+    3. Fallback: {'commit': 'unknown', 'date': ''}
+    """
     env_commit = os.getenv("GIT_COMMIT")
     env_date = os.getenv("GIT_COMMIT_DATE")
     if env_commit:

@@ -582,7 +582,7 @@ function langColor(lang) {
 
 /* ─── Version footer ─────────────────────────────────────────── */
 async function loadVersion() {
-  const footer = document.getElementById('version-text');
+  const versionText = document.getElementById('version-text');
   try {
     const v = await get('/api/version');
     const stamp = v.date
@@ -592,9 +592,9 @@ async function loadVersion() {
     dot.className = 'version-dot';
     const text = document.createElement('span');
     text.textContent = `Build ${stamp}`;
-    footer.replaceChildren(dot, text);
+    versionText.replaceChildren(dot, text);
   } catch (e) {
-    footer.textContent = 'Build unknown';
+    versionText.textContent = 'Build unknown';
   }
 }
 
