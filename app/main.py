@@ -31,6 +31,10 @@ def _compute_version() -> dict:
     if env_commit:
         return {"commit": env_commit, "date": env_date or ""}
 
+    # Skip git invocation if repo metadata is unavailable
+    if not os.path.isdir(".git"):
+        return {"commit": "unknown", "date": ""}
+
     try:
         commit = (
             subprocess.check_output(
@@ -48,7 +52,12 @@ def _compute_version() -> dict:
             .strip()
         )
         return {"commit": commit, "date": date}
-    except Exception:
+    except (
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+        FileNotFoundError,
+        PermissionError,
+    ):
         return {"commit": "unknown", "date": ""}
 
 
