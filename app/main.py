@@ -61,7 +61,7 @@ def _compute_version() -> dict:
         return {"commit": "unknown", "date": ""}
 
 
-_app_version: dict | None = None
+_version_cache: dict | None = None
 
 
 @app.get("/", include_in_schema=False)
@@ -76,7 +76,7 @@ async def health():
 
 @app.get("/api/version")
 async def version():
-    global _app_version
-    if _app_version is None:
-        _app_version = _compute_version()
-    return _app_version
+    global _version_cache
+    if _version_cache is None:
+        _version_cache = _compute_version()
+    return _version_cache

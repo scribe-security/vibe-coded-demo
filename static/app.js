@@ -591,7 +591,8 @@ async function loadVersion() {
     footer.replaceChildren();
     const dot = document.createElement('span');
     dot.className = 'version-dot';
-    const text = document.createTextNode(` Build ${stamp}`);
+    const text = document.createElement('span');
+    text.textContent = `Build ${stamp}`;
     footer.appendChild(dot);
     footer.appendChild(text);
   } catch (e) {
