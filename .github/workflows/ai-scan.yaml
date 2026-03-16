@@ -25,10 +25,12 @@ jobs:
         uses: openai/codex-action@v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          # Use the string from the previous step
           prompt: ${{ steps.prep.outputs.custom_prompt }}
-          # Optional: Automatically post the result as a PR comment
-          post-comment: true 
+          output-file: report.md
+          # Fix 1: Pass the comment flag via codex-args
+          codex-args: --post-comment
+          # Fix 2: Allow the bot/actor to run the action
+          allow-bots: true 
 
 
       - name: Upload Artifact
