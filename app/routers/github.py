@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+import logging
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel
 from typing import Optional
 
@@ -6,6 +9,7 @@ from app import github_client
 from app.routers.config import get_current_api_key
 
 router = APIRouter(prefix="/api/github", tags=["github"])
+logger = logging.getLogger(__name__)
 
 
 class UpdateIssueRequest(BaseModel):
@@ -17,6 +21,21 @@ class UpdateIssueRequest(BaseModel):
 
 class CreateCommentRequest(BaseModel):
     body: str
+
+
+def _github_error_response(exc: Exception, operation: str) -> HTTPException:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status_code = exc.response.status_code
+        logger.warning("GitHub API %s failed with status %s", operation, status_code)
+        if status_code in {401, 403}:
+            # SECURITY FIX: Return generic upstream auth errors to avoid leaking backend details.
+            return HTTPException(status_code=502, detail="GitHub authentication failed")
+        if status_code == 404:
+            # SECURITY FIX: Normalize not-found responses to avoid overexposing upstream internals.
+            return HTTPException(status_code=404, detail="Resource not found")
+    logger.exception("GitHub API %s failed", operation)
+    # SECURITY FIX: Avoid returning raw exception strings that may expose sensitive internals.
+    return HTTPException(status_code=502, detail="GitHub request failed")
 
 
 @router.get("/repos")
@@ -44,14 +63,14 @@ async def list_repositories(
             }
             for r in repos
         ]
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as exc:
+        raise _github_error_response(exc, "list_repositories")
 
 
 @router.get("/repos/{owner}/{repo}/issues")
 async def list_issues(
-    owner: str,
-    repo: str,
+    owner: str = Path(..., pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"),
+    repo: str = Path(..., pattern=r"^[A-Za-z0-9._-]{1,100}$"),
     state: str = Query("open", pattern="^(open|closed|all)$"),
     page: int = Query(1, ge=1),
     per_page: int = Query(30, ge=1, le=100),
@@ -82,15 +101,15 @@ async def list_issues(
             for i in issues
             if "pull_request" not in i  # exclude PRs
         ]
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as exc:
+        raise _github_error_response(exc, "list_issues")
 
 
 @router.get("/repos/{owner}/{repo}/issues/{issue_number}")
 async def get_issue(
-    owner: str,
-    repo: str,
-    issue_number: int,
+    owner: str = Path(..., pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"),
+    repo: str = Path(..., pattern=r"^[A-Za-z0-9._-]{1,100}$"),
+    issue_number: int = Path(..., ge=1),
     token: str = Depends(get_current_api_key),
 ):
     try:
@@ -125,16 +144,16 @@ async def get_issue(
             ],
             "assignees": [a["login"] for a in i.get("assignees", [])],
         }
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as exc:
+        raise _github_error_response(exc, "get_issue")
 
 
 @router.patch("/repos/{owner}/{repo}/issues/{issue_number}")
 async def update_issue(
-    owner: str,
-    repo: str,
-    issue_number: int,
     request: UpdateIssueRequest,
+    owner: str = Path(..., pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"),
+    repo: str = Path(..., pattern=r"^[A-Za-z0-9._-]{1,100}$"),
+    issue_number: int = Path(..., ge=1),
     token: str = Depends(get_current_api_key),
 ):
     try:
@@ -156,16 +175,16 @@ async def update_issue(
             "updated_at": updated["updated_at"],
             "html_url": updated["html_url"],
         }
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as exc:
+        raise _github_error_response(exc, "update_issue")
 
 
 @router.post("/repos/{owner}/{repo}/issues/{issue_number}/comments")
 async def create_comment(
-    owner: str,
-    repo: str,
-    issue_number: int,
     request: CreateCommentRequest,
+    owner: str = Path(..., pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"),
+    repo: str = Path(..., pattern=r"^[A-Za-z0-9._-]{1,100}$"),
+    issue_number: int = Path(..., ge=1),
     token: str = Depends(get_current_api_key),
 ):
     if not request.body or not request.body.strip():
@@ -182,5 +201,5 @@ async def create_comment(
             "created_at": comment["created_at"],
             "html_url": comment["html_url"],
         }
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as exc:
+        raise _github_error_response(exc, "create_comment")

@@ -48,7 +48,12 @@ function toast(message, type = 'info', duration = 3500) {
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
   const icons = { success: '✅', error: '❌', info: 'ℹ️' };
-  el.innerHTML = `<span>${icons[type] || ''}</span><span>${message}</span>`;
+  // SECURITY FIX: Avoid innerHTML with untrusted messages to prevent DOM XSS.
+  const icon = document.createElement('span');
+  icon.textContent = icons[type] || '';
+  const text = document.createElement('span');
+  text.textContent = String(message || '');
+  el.append(icon, text);
   container.appendChild(el);
   setTimeout(() => {
     el.style.animation = 'toast-out 0.3s ease forwards';
@@ -76,7 +81,8 @@ function setUserHeader(username, avatarUrl) {
   const userEl = document.getElementById('header-user');
   userEl.style.display = 'flex';
   document.getElementById('header-username').textContent = `@${username}`;
-  document.getElementById('header-avatar').src = avatarUrl || '';
+  // SECURITY FIX: Restrict avatar URLs to safe schemes before assigning to src.
+  document.getElementById('header-avatar').src = safeUrl(avatarUrl);
 }
 
 function togglePassword() {
@@ -175,7 +181,7 @@ function renderRepos(repos) {
   empty.style.display = 'none';
 
   grid.innerHTML = repos.map(r => `
-    <div class="repo-card" onclick="openRepo('${r.owner}', '${r.name}', '${r.full_name}')">
+    <div class="repo-card" data-owner="${escAttr(r.owner)}" data-repo="${escAttr(r.name)}" data-full-name="${escAttr(r.full_name)}">
       <div class="repo-header">
         <span class="repo-name">${escHtml(r.full_name)}</span>
         <span class="repo-badge ${r.private ? 'repo-badge-private' : 'repo-badge-public'}">
@@ -193,6 +199,12 @@ function renderRepos(repos) {
       </div>
     </div>
   `).join('');
+  // SECURITY FIX: Replace inline JS handlers with addEventListener to avoid injection through HTML event attributes.
+  grid.querySelectorAll('.repo-card').forEach(card => {
+    card.addEventListener('click', () => {
+      openRepo(card.dataset.owner || '', card.dataset.repo || '', card.dataset.fullName || '');
+    });
+  });
 }
 
 function openRepo(owner, repo, fullName) {
@@ -235,7 +247,7 @@ async function loadIssues() {
     }
 
     list.innerHTML = issues.map(i => `
-      <div class="issue-row" onclick="openIssue(${i.number})">
+      <div class="issue-row" data-number="${Number(i.number)}">
         <div class="issue-row-icon">
           ${i.state === 'open'
             ? `<svg class="issue-open-icon" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z"/></svg>`
@@ -256,6 +268,12 @@ async function loadIssues() {
         </div>
       </div>
     `).join('');
+    // SECURITY FIX: Avoid inline onclick handlers for dynamic issue rows to remove script injection sinks.
+    list.querySelectorAll('.issue-row').forEach(row => {
+      row.addEventListener('click', () => {
+        openIssue(Number(row.dataset.number));
+      });
+    });
   } catch (err) {
     loading.style.display = 'none';
     toast(err.message, 'error');
@@ -289,7 +307,8 @@ function renderIssue(issue) {
 
   document.getElementById('issue-title-display').textContent = issue.title;
   document.getElementById('issue-num-display').textContent = `#${issue.number}`;
-  document.getElementById('issue-avatar').src = issue.user_avatar;
+  // SECURITY FIX: Restrict avatar URLs to safe schemes before assigning to src.
+  document.getElementById('issue-avatar').src = safeUrl(issue.user_avatar);
   document.getElementById('issue-author').textContent = issue.user;
   document.getElementById('issue-date').textContent = timeAgo(issue.created_at);
   document.getElementById('issue-comments-count').textContent =
@@ -314,7 +333,7 @@ function renderIssue(issue) {
   commentsList.innerHTML = issue.comments.map(c => `
     <div class="comment-card">
       <div class="comment-header">
-        <img class="avatar-md" src="${c.user_avatar}" alt="${escHtml(c.user)}" />
+        <img class="avatar-md" src="${escAttr(safeUrl(c.user_avatar))}" alt="${escAttr(c.user)}" />
         <strong>${escHtml(c.user)}</strong>
         <span style="color:var(--text-muted);font-size:12px">${timeAgo(c.created_at)}</span>
       </div>
@@ -329,7 +348,13 @@ function backToIssues() {
 
 function openOnGitHub() {
   if (state.currentIssue) {
-    window.open(state.currentIssue.html_url, '_blank');
+    const issueUrl = safeUrl(state.currentIssue.html_url);
+    if (!issueUrl) {
+      toast('Invalid issue URL', 'error');
+      return;
+    }
+    // SECURITY FIX: Use noopener/noreferrer to prevent reverse-tabnabbing.
+    window.open(issueUrl, '_blank', 'noopener,noreferrer');
   }
 }
 
@@ -448,14 +473,24 @@ async function submitComment() {
     const commentsList = document.getElementById('comments-list');
     const el = document.createElement('div');
     el.className = 'comment-card';
-    el.innerHTML = `
-      <div class="comment-header">
-        <img class="avatar-md" src="${comment.user_avatar}" alt="${escHtml(comment.user)}" />
-        <strong>${escHtml(comment.user)}</strong>
-        <span style="color:var(--text-muted);font-size:12px">just now</span>
-      </div>
-      <div class="comment-body markdown-body">${renderMarkdown(comment.body)}</div>
-    `;
+    // SECURITY FIX: Build comment header with DOM APIs to avoid attribute injection via untrusted avatar URLs.
+    const header = document.createElement('div');
+    header.className = 'comment-header';
+    const avatar = document.createElement('img');
+    avatar.className = 'avatar-md';
+    avatar.src = safeUrl(comment.user_avatar);
+    avatar.alt = comment.user || 'avatar';
+    const author = document.createElement('strong');
+    author.textContent = comment.user || '';
+    const when = document.createElement('span');
+    when.style.color = 'var(--text-muted)';
+    when.style.fontSize = '12px';
+    when.textContent = 'just now';
+    header.append(avatar, author, when);
+    const bodyEl = document.createElement('div');
+    bodyEl.className = 'comment-body markdown-body';
+    bodyEl.innerHTML = renderMarkdown(comment.body);
+    el.append(header, bodyEl);
     commentsList.appendChild(el);
     document.getElementById('new-comment-body').value = '';
     // Update counter
@@ -482,6 +517,26 @@ function escHtml(str) {
             .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
+function escAttr(str) {
+  return escHtml(String(str || ''));
+}
+
+function safeUrl(url) {
+  try {
+    if (!url || !String(url).trim()) return '';
+    const u = new URL(String(url), window.location.origin);
+    // SECURITY FIX: Restrict dynamic URLs to http/https to prevent scriptable URL schemes.
+    return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+  } catch {
+    return '';
+  }
+}
+
+function safeHexColor(hex, fallback = '8b949e') {
+  // SECURITY FIX: Enforce strict hex color format before interpolating into inline style attributes.
+  return /^[0-9a-fA-F]{6}$/.test(String(hex || '')) ? hex : fallback;
+}
+
 function timeAgo(iso) {
   const diff = (Date.now() - new Date(iso)) / 1000;
   if (diff < 60)    return 'just now';
@@ -492,9 +547,10 @@ function timeAgo(iso) {
 }
 
 function labelChip(label) {
-  const bg = `#${label.color}`;
+  const color = safeHexColor(label.color);
+  const bg = `#${color}`;
   // compute luminance for text color
-  const hex = label.color;
+  const hex = color;
   const r = parseInt(hex.slice(0,2),16)/255;
   const g = parseInt(hex.slice(2,4),16)/255;
   const b = parseInt(hex.slice(4,6),16)/255;

@@ -3,4 +3,5 @@
 import uvicorn
 
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
+    # SECURITY FIX: Bind to localhost and disable auto-reload to reduce unintended exposure and dev-mode risks.
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=False)
