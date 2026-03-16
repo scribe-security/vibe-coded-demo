@@ -2,6 +2,7 @@ name: Codex PR Review
 on:
   pull_request:
     types: [opened, synchronize]
+  workflow_dispatch:
 
 jobs:
   codex_check:
@@ -14,24 +15,124 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Install Codex CLI
+        run: |
+          # Install the codex CLI
+          curl -fsSL https://releases.codex.com/install.sh | sh
+          sudo mv codex /usr/local/bin/
+          codex --version
+
       - name: Prepare Prompt
         id: prep
         run: |
-          # Example: Get the PR title or specific files to check
-          PR_INFO="Review the logic in this PR: ${{ github.event.pull_request.title }}"
-          echo "custom_prompt=$PR_INFO" >> $GITHUB_OUTPUT
+          # Determine context based on event type
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            CONTEXT="Review the logic in this PR: ${{ github.event.pull_request.title }}"
+            ANALYSIS_TYPE="pull request changes"
+          else
+            CONTEXT="Analyze the codebase on branch: ${{ github.ref_name }}"
+            ANALYSIS_TYPE="current codebase"
+          fi
+          
+          PROMPT="$CONTEXT
+
+          Please analyze the $ANALYSIS_TYPE and provide:
+          1. A comprehensive security review
+          2. Code quality assessment
+          3. Performance considerations
+          4. Potential bugs or issues
+          5. Recommendations for improvements
+          6. Best practices compliance
+          
+          Create a detailed markdown report with clear sections and actionable feedback.
+          Format the output as a markdown file with proper headers, code blocks, and explanations."
+          
+          # Multi-line output handling
+          echo "custom_prompt<<EOF" >> $GITHUB_OUTPUT
+          echo "$PROMPT" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
 
       - name: Run Codex Review
-        uses: openai/codex-action@v1
-        with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          prompt: ${{ steps.prep.outputs.custom_prompt }}
-          output-file: report.md
-          # Fix 1: Pass the comment flag via codex-args
-          codex-args: --post-comment
-          # Fix 2: Allow the bot/actor to run the action
-          allow-bots: true 
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          # Run codex CLI with full automation
+          codex analyze \
+            --api-key="$OPENAI_API_KEY" \
+            --prompt="${{ steps.prep.outputs.custom_prompt }}" \
+            --output-format=markdown \
+            --output-file=report.md \
+            --include-files="**/*.py,**/*.js,**/*.ts,**/*.yml,**/*.yaml" \
+            --exclude-files="node_modules/**,venv/**,.git/**" \
+            --auto-approve \
+            --verbose
 
+      - name: Post PR Comment
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let body = '## 🤖 Codex AI Code Review\n\n';
+            
+            try {
+              if (fs.existsSync('report.md')) {
+                const report = fs.readFileSync('report.md', 'utf8');
+                body += report;
+              } else {
+                body += '❌ **Error**: No analysis report was generated.';
+              }
+            } catch (error) {
+              body += `❌ **Error reading report**: ${error.message}`;
+            }
+            
+            // Find existing comment to update or create new one
+            const comments = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            
+            const existingComment = comments.data.find(comment => 
+              comment.body.includes('🤖 Codex AI Code Review')
+            );
+            
+            if (existingComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existingComment.id,
+                body: body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: body
+              });
+            }
+            
+      - name: Display Summary
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: |
+          echo "## 🤖 Codex AI Analysis Complete"  
+          echo "**Branch:** ${{ github.ref_name }}"
+          echo "**Trigger:** Manual dispatch"
+          echo ""
+          if [ -f "report.md" ]; then
+            echo "✅ Analysis report generated successfully"
+            echo "📄 Report saved as artifact: codex-review-report"
+            echo ""
+            echo "### Report Preview:"
+            head -20 report.md
+            if [ $(wc -l < report.md) -gt 20 ]; then
+              echo "..."
+              echo "(Full report available in artifacts)"
+            fi
+          else
+            echo "❌ No analysis report was generated"
+          fi
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
