@@ -1,4 +1,6 @@
 /* ─── State ──────────────────────────────────────────────────── */
+const SESSION_TOKEN_KEY = 'gh_session_token';
+
 const state = {
   currentView: 'setup',
   repos: [],
@@ -7,17 +9,27 @@ const state = {
   currentIssueState: 'open',
   currentIssue: null,  // full issue object
   editState: 'open',
+  sessionToken: sessionStorage.getItem(SESSION_TOKEN_KEY),
 };
 
 /* ─── API helpers ────────────────────────────────────────────── */
 async function api(method, path, body = null) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (state.sessionToken) {
+    // SECURITY FIX: Send an explicit bearer token so API access is authenticated and not vulnerable to cookie-based CSRF.
+    headers.Authorization = `Bearer ${state.sessionToken}`;
+  }
   const opts = {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers,
   };
   if (body !== null) opts.body = JSON.stringify(body);
   const res = await fetch(path, opts);
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== '/api/config/status') {
+    state.sessionToken = null;
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  }
   if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
   return data;
 }
@@ -48,7 +60,12 @@ function toast(message, type = 'info', duration = 3500) {
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
   const icons = { success: '✅', error: '❌', info: 'ℹ️' };
-  el.innerHTML = `<span>${icons[type] || ''}</span><span>${message}</span>`;
+  // SECURITY FIX: Build toast DOM with textContent to prevent DOM XSS from server-provided error strings.
+  const iconEl = document.createElement('span');
+  iconEl.textContent = icons[type] || '';
+  const textEl = document.createElement('span');
+  textEl.textContent = message || '';
+  el.append(iconEl, textEl);
   container.appendChild(el);
   setTimeout(() => {
     el.style.animation = 'toast-out 0.3s ease forwards';
@@ -76,7 +93,7 @@ function setUserHeader(username, avatarUrl) {
   const userEl = document.getElementById('header-user');
   userEl.style.display = 'flex';
   document.getElementById('header-username').textContent = `@${username}`;
-  document.getElementById('header-avatar').src = avatarUrl || '';
+  document.getElementById('header-avatar').src = safeHttpUrl(avatarUrl);
 }
 
 function togglePassword() {
@@ -107,6 +124,10 @@ async function saveApiKey(e) {
 
   try {
     const data = await post('/api/config/api-key', { api_key: key });
+    if (data.session_token) {
+      state.sessionToken = data.session_token;
+      sessionStorage.setItem(SESSION_TOKEN_KEY, data.session_token);
+    }
     setUserHeader(data.username, data.avatar_url);
     toast(`Connected as @${data.username}!`, 'success');
     showView('repos');
@@ -122,6 +143,8 @@ async function saveApiKey(e) {
 async function disconnect() {
   try {
     await del('/api/config/api-key');
+    state.sessionToken = null;
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
     document.getElementById('header-user').style.display = 'none';
     document.getElementById('api-key-input').value = '';
     toast('Disconnected', 'info');
@@ -174,8 +197,9 @@ function renderRepos(repos) {
   }
   empty.style.display = 'none';
 
-  grid.innerHTML = repos.map(r => `
-    <div class="repo-card" onclick="openRepo('${r.owner}', '${r.name}', '${r.full_name}')">
+  // SECURITY FIX: Remove inline JS handlers and bind click listeners programmatically to prevent script injection via HTML attributes.
+  grid.innerHTML = repos.map((r, idx) => `
+    <div class="repo-card" data-repo-index="${idx}">
       <div class="repo-header">
         <span class="repo-name">${escHtml(r.full_name)}</span>
         <span class="repo-badge ${r.private ? 'repo-badge-private' : 'repo-badge-public'}">
@@ -193,6 +217,14 @@ function renderRepos(repos) {
       </div>
     </div>
   `).join('');
+  grid.querySelectorAll('.repo-card').forEach(card => {
+    const idx = Number(card.dataset.repoIndex);
+    const repo = repos[idx];
+    if (repo) {
+      card.addEventListener('click', () =>
+        openRepo(repo.owner, repo.name, repo.full_name));
+    }
+  });
 }
 
 function openRepo(owner, repo, fullName) {
@@ -234,8 +266,9 @@ async function loadIssues() {
       return;
     }
 
+    // SECURITY FIX: Bind issue row clicks via event listeners instead of inline handlers to avoid attribute-context injection.
     list.innerHTML = issues.map(i => `
-      <div class="issue-row" onclick="openIssue(${i.number})">
+      <div class="issue-row" data-issue-number="${i.number}">
         <div class="issue-row-icon">
           ${i.state === 'open'
             ? `<svg class="issue-open-icon" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z"/></svg>`
@@ -256,6 +289,12 @@ async function loadIssues() {
         </div>
       </div>
     `).join('');
+    list.querySelectorAll('.issue-row').forEach(row => {
+      const issueNumber = Number(row.dataset.issueNumber);
+      if (Number.isInteger(issueNumber) && issueNumber > 0) {
+        row.addEventListener('click', () => openIssue(issueNumber));
+      }
+    });
   } catch (err) {
     loading.style.display = 'none';
     toast(err.message, 'error');
@@ -289,7 +328,7 @@ function renderIssue(issue) {
 
   document.getElementById('issue-title-display').textContent = issue.title;
   document.getElementById('issue-num-display').textContent = `#${issue.number}`;
-  document.getElementById('issue-avatar').src = issue.user_avatar;
+  document.getElementById('issue-avatar').src = safeHttpUrl(issue.user_avatar);
   document.getElementById('issue-author').textContent = issue.user;
   document.getElementById('issue-date').textContent = timeAgo(issue.created_at);
   document.getElementById('issue-comments-count').textContent =
@@ -314,7 +353,7 @@ function renderIssue(issue) {
   commentsList.innerHTML = issue.comments.map(c => `
     <div class="comment-card">
       <div class="comment-header">
-        <img class="avatar-md" src="${c.user_avatar}" alt="${escHtml(c.user)}" />
+        <img class="avatar-md" src="${safeHttpUrl(c.user_avatar)}" alt="${escHtml(c.user)}" />
         <strong>${escHtml(c.user)}</strong>
         <span style="color:var(--text-muted);font-size:12px">${timeAgo(c.created_at)}</span>
       </div>
@@ -329,7 +368,8 @@ function backToIssues() {
 
 function openOnGitHub() {
   if (state.currentIssue) {
-    window.open(state.currentIssue.html_url, '_blank');
+    const safeUrl = safeHttpUrl(state.currentIssue.html_url);
+    if (safeUrl) window.open(safeUrl, '_blank', 'noopener,noreferrer');
   }
 }
 
@@ -450,7 +490,7 @@ async function submitComment() {
     el.className = 'comment-card';
     el.innerHTML = `
       <div class="comment-header">
-        <img class="avatar-md" src="${comment.user_avatar}" alt="${escHtml(comment.user)}" />
+        <img class="avatar-md" src="${safeHttpUrl(comment.user_avatar)}" alt="${escHtml(comment.user)}" />
         <strong>${escHtml(comment.user)}</strong>
         <span style="color:var(--text-muted);font-size:12px">just now</span>
       </div>
@@ -492,15 +532,26 @@ function timeAgo(iso) {
 }
 
 function labelChip(label) {
-  const bg = `#${label.color}`;
+  // SECURITY FIX: Strictly validate label colors before putting them into inline style attributes.
+  const hex = /^[0-9a-fA-F]{6}$/.test(label.color || '') ? label.color : '8b949e';
+  const bg = `#${hex}`;
   // compute luminance for text color
-  const hex = label.color;
   const r = parseInt(hex.slice(0,2),16)/255;
   const g = parseInt(hex.slice(2,4),16)/255;
   const b = parseInt(hex.slice(4,6),16)/255;
   const lum = 0.299*r + 0.587*g + 0.114*b;
-  const fg = lum > 0.5 ? '#000' : '#fff';
   return `<span class="label-chip" style="background:${bg}22;color:${bg};border-color:${bg}55">${escHtml(label.name)}</span>`;
+}
+
+function safeHttpUrl(url) {
+  try {
+    const parsed = new URL(url || '', window.location.origin);
+    // SECURITY FIX: Permit only http/https URLs before assigning to `src`/navigation sinks.
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch (_) {}
+  return '';
 }
 
 function showEl(el, text) {

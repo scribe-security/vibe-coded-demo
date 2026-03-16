@@ -3,6 +3,7 @@ from typing import Optional
 
 
 GITHUB_API_BASE = "https://api.github.com"
+GITHUB_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
 
 def _headers(token: str) -> dict:
@@ -14,7 +15,8 @@ def _headers(token: str) -> dict:
 
 
 async def get_authenticated_user(token: str) -> dict:
-    async with httpx.AsyncClient() as client:
+    # SECURITY FIX: Use explicit upstream timeouts to reduce denial-of-service risk from hung external requests.
+    async with httpx.AsyncClient(timeout=GITHUB_TIMEOUT) as client:
         response = await client.get(
             f"{GITHUB_API_BASE}/user",
             headers=_headers(token),
@@ -24,7 +26,7 @@ async def get_authenticated_user(token: str) -> dict:
 
 
 async def list_repos(token: str, page: int = 1, per_page: int = 30) -> list:
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=GITHUB_TIMEOUT) as client:
         response = await client.get(
             f"{GITHUB_API_BASE}/user/repos",
             headers=_headers(token),
@@ -47,7 +49,7 @@ async def list_issues(
     page: int = 1,
     per_page: int = 30,
 ) -> list:
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=GITHUB_TIMEOUT) as client:
         response = await client.get(
             f"{GITHUB_API_BASE}/repos/{owner}/{repo}/issues",
             headers=_headers(token),
@@ -58,7 +60,7 @@ async def list_issues(
 
 
 async def get_issue(token: str, owner: str, repo: str, issue_number: int) -> dict:
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=GITHUB_TIMEOUT) as client:
         response = await client.get(
             f"{GITHUB_API_BASE}/repos/{owner}/{repo}/issues/{issue_number}",
             headers=_headers(token),
@@ -87,7 +89,7 @@ async def update_issue(
     if labels is not None:
         payload["labels"] = labels
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=GITHUB_TIMEOUT) as client:
         response = await client.patch(
             f"{GITHUB_API_BASE}/repos/{owner}/{repo}/issues/{issue_number}",
             headers=_headers(token),
@@ -100,7 +102,7 @@ async def update_issue(
 async def get_issue_comments(
     token: str, owner: str, repo: str, issue_number: int
 ) -> list:
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=GITHUB_TIMEOUT) as client:
         response = await client.get(
             f"{GITHUB_API_BASE}/repos/{owner}/{repo}/issues/{issue_number}/comments",
             headers=_headers(token),
@@ -112,7 +114,7 @@ async def get_issue_comments(
 async def create_issue_comment(
     token: str, owner: str, repo: str, issue_number: int, body: str
 ) -> dict:
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=GITHUB_TIMEOUT) as client:
         response = await client.post(
             f"{GITHUB_API_BASE}/repos/{owner}/{repo}/issues/{issue_number}/comments",
             headers=_headers(token),

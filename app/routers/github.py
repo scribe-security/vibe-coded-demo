@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+import logging
+import re
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel
 from typing import Optional
 
@@ -6,6 +9,9 @@ from app import github_client
 from app.routers.config import get_current_api_key
 
 router = APIRouter(prefix="/api/github", tags=["github"])
+logger = logging.getLogger(__name__)
+OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 
 
 class UpdateIssueRequest(BaseModel):
@@ -17,6 +23,21 @@ class UpdateIssueRequest(BaseModel):
 
 class CreateCommentRequest(BaseModel):
     body: str
+
+
+def _validate_owner_repo(owner: str, repo: str) -> None:
+    # SECURITY FIX: Strictly validate owner/repo path params to reduce injection-like abuse and malformed upstream requests.
+    if not OWNER_RE.fullmatch(owner) or not REPO_RE.fullmatch(repo):
+        raise HTTPException(status_code=400, detail="Invalid repository identifier")
+
+
+def _raise_upstream_error(exc: Exception) -> None:
+    if isinstance(exc, httpx.HTTPStatusError):
+        logger.warning("GitHub upstream status error: %s", exc.response.status_code)
+    else:
+        logger.warning("GitHub upstream request error", exc_info=True)
+    # SECURITY FIX: Avoid leaking raw exception strings to clients while still logging details server-side for monitoring.
+    raise HTTPException(status_code=502, detail="GitHub API request failed")
 
 
 @router.get("/repos")
@@ -44,19 +65,20 @@ async def list_repositories(
             }
             for r in repos
         ]
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except (httpx.HTTPError, KeyError) as exc:
+        _raise_upstream_error(exc)
 
 
 @router.get("/repos/{owner}/{repo}/issues")
 async def list_issues(
-    owner: str,
-    repo: str,
+    owner: str = Path(...),
+    repo: str = Path(...),
     state: str = Query("open", pattern="^(open|closed|all)$"),
     page: int = Query(1, ge=1),
     per_page: int = Query(30, ge=1, le=100),
     token: str = Depends(get_current_api_key),
 ):
+    _validate_owner_repo(owner, repo)
     try:
         issues = await github_client.list_issues(
             token, owner, repo, state=state, page=page, per_page=per_page
@@ -82,17 +104,18 @@ async def list_issues(
             for i in issues
             if "pull_request" not in i  # exclude PRs
         ]
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except (httpx.HTTPError, KeyError) as exc:
+        _raise_upstream_error(exc)
 
 
 @router.get("/repos/{owner}/{repo}/issues/{issue_number}")
 async def get_issue(
-    owner: str,
-    repo: str,
-    issue_number: int,
+    owner: str = Path(...),
+    repo: str = Path(...),
+    issue_number: int = Path(..., ge=1),
     token: str = Depends(get_current_api_key),
 ):
+    _validate_owner_repo(owner, repo)
     try:
         i = await github_client.get_issue(token, owner, repo, issue_number)
         comments = await github_client.get_issue_comments(
@@ -125,18 +148,19 @@ async def get_issue(
             ],
             "assignees": [a["login"] for a in i.get("assignees", [])],
         }
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except (httpx.HTTPError, KeyError) as exc:
+        _raise_upstream_error(exc)
 
 
 @router.patch("/repos/{owner}/{repo}/issues/{issue_number}")
 async def update_issue(
-    owner: str,
-    repo: str,
-    issue_number: int,
     request: UpdateIssueRequest,
+    owner: str = Path(...),
+    repo: str = Path(...),
+    issue_number: int = Path(..., ge=1),
     token: str = Depends(get_current_api_key),
 ):
+    _validate_owner_repo(owner, repo)
     try:
         updated = await github_client.update_issue(
             token,
@@ -156,18 +180,19 @@ async def update_issue(
             "updated_at": updated["updated_at"],
             "html_url": updated["html_url"],
         }
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except (httpx.HTTPError, KeyError) as exc:
+        _raise_upstream_error(exc)
 
 
 @router.post("/repos/{owner}/{repo}/issues/{issue_number}/comments")
 async def create_comment(
-    owner: str,
-    repo: str,
-    issue_number: int,
     request: CreateCommentRequest,
+    owner: str = Path(...),
+    repo: str = Path(...),
+    issue_number: int = Path(..., ge=1),
     token: str = Depends(get_current_api_key),
 ):
+    _validate_owner_repo(owner, repo)
     if not request.body or not request.body.strip():
         raise HTTPException(status_code=400, detail="Comment body cannot be empty")
     try:
@@ -182,5 +207,5 @@ async def create_comment(
             "created_at": comment["created_at"],
             "html_url": comment["html_url"],
         }
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except (httpx.HTTPError, KeyError) as exc:
+        _raise_upstream_error(exc)
