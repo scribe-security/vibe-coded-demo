@@ -5,6 +5,7 @@ import subprocess
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from app.middleware import SecurityHeadersMiddleware
 
 from app.database import create_tables
 from app.routers import config, github
@@ -16,6 +17,7 @@ app = FastAPI(
 )
 
 # Create DB tables on startup
+app.add_middleware(SecurityHeadersMiddleware)
 create_tables()
 
 # Routers
