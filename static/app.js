@@ -1,3 +1,4 @@
+// # SECURITY FIX: Escape markdown link URLs to prevent attribute injection
 /* ─── State ──────────────────────────────────────────────────── */
 const state = {
   currentView: 'setup',
@@ -554,7 +555,10 @@ function renderMarkdown(text) {
 
   // Links
   html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g,
-    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    (match, text, url) => {
+      const safeUrl = escHtml(url);
+      return "<a href=\"" + safeUrl + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + text + "</a>";
+    });
 
   // Lists
   html = html.replace(/^[-*]\s+(.+)$/gm, '<li>$1</li>');
