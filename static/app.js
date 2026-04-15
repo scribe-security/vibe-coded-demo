@@ -48,7 +48,13 @@ function toast(message, type = 'info', duration = 3500) {
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
   const icons = { success: '✅', error: '❌', info: 'ℹ️' };
-  el.innerHTML = `<span>${icons[type] || ''}</span><span>${message}</span>`;
+  const iconSpan = document.createElement("span");
+  iconSpan.textContent = icons[type] || "";
+  const messageSpan = document.createElement("span");
+  messageSpan.textContent = message;
+  el.appendChild(iconSpan);
+  el.appendChild(messageSpan);
+  // # SECURITY FIX: avoid innerHTML to prevent XSS
   container.appendChild(el);
   setTimeout(() => {
     el.style.animation = 'toast-out 0.3s ease forwards';
