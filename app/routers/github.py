@@ -8,6 +8,11 @@ from app.routers.config import get_current_api_key
 router = APIRouter(prefix="/api/github", tags=["github"])
 
 
+# SECURITY FIX: avoid leaking upstream error details to the client
+def _github_api_failure() -> HTTPException:
+    return HTTPException(status_code=502, detail="GitHub API request failed")
+
+
 class UpdateIssueRequest(BaseModel):
     title: Optional[str] = None
     body: Optional[str] = None
@@ -44,8 +49,8 @@ async def list_repositories(
             }
             for r in repos
         ]
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception:
+        raise _github_api_failure()
 
 
 @router.get("/repos/{owner}/{repo}/issues")
@@ -82,8 +87,8 @@ async def list_issues(
             for i in issues
             if "pull_request" not in i  # exclude PRs
         ]
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception:
+        raise _github_api_failure()
 
 
 @router.get("/repos/{owner}/{repo}/issues/{issue_number}")
@@ -125,8 +130,8 @@ async def get_issue(
             ],
             "assignees": [a["login"] for a in i.get("assignees", [])],
         }
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception:
+        raise _github_api_failure()
 
 
 @router.patch("/repos/{owner}/{repo}/issues/{issue_number}")
@@ -156,8 +161,8 @@ async def update_issue(
             "updated_at": updated["updated_at"],
             "html_url": updated["html_url"],
         }
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception:
+        raise _github_api_failure()
 
 
 @router.post("/repos/{owner}/{repo}/issues/{issue_number}/comments")
@@ -182,5 +187,5 @@ async def create_comment(
             "created_at": comment["created_at"],
             "html_url": comment["html_url"],
         }
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except Exception:
+        raise _github_api_failure()
