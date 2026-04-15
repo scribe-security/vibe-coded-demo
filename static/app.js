@@ -43,12 +43,17 @@ function showView(name) {
 }
 
 /* ─── Toasts ─────────────────────────────────────────────────── */
+// # SECURITY FIX: render toast messages as text nodes instead of using innerHTML
 function toast(message, type = 'info', duration = 3500) {
   const container = document.getElementById('toast-container');
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
   const icons = { success: '✅', error: '❌', info: 'ℹ️' };
-  el.innerHTML = `<span>${icons[type] || ''}</span><span>${message}</span>`;
+  const iconEl = document.createElement('span');
+  iconEl.textContent = icons[type] || '';
+  const textEl = document.createElement('span');
+  textEl.textContent = message;
+  el.replaceChildren(iconEl, textEl);
   container.appendChild(el);
   setTimeout(() => {
     el.style.animation = 'toast-out 0.3s ease forwards';
