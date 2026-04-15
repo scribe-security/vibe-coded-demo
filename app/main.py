@@ -15,6 +15,17 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# SECURITY FIX: add standard security headers to reduce browser attack surface
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    return response
+
+
 # Create DB tables on startup
 create_tables()
 
